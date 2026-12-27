@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-TW">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -122,6 +122,7 @@
             .minimized-btn { top: 76px; right: 10px; }
         }
     </style>
+    <link rel="stylesheet" href="additions.css?v=a99d10b9">
 </head>
 <body>
 
@@ -261,7 +262,7 @@
                 <span id="hudChecklistCount" class="quest-count">0</span>
             </div>
             <form id="checklistForm" class="quest-checklist-form">
-                <input id="checklistInput" class="quest-checklist-input" type="text" maxlength="100" placeholder="Add a task..." aria-label="New checklist task" required>
+                <input id="checklistInput" class="quest-checklist-input" type="text" maxlength="300" placeholder="Add a task..." aria-label="New checklist task" required>
                 <button class="quest-checklist-add" type="submit">Add</button>
             </form>
             <div id="hudChecklist" style="display: flex; flex-direction: column; gap: 0.35rem;"></div>
@@ -331,134 +332,15 @@
     <!-- JavaScript Application Logic -->
     <script>
         const INTERVALS = [1, 2, 4, 7, 15, 30, 90, 180];
-        const DEFAULT_UNITS = [
-            { id: 1, title: 'USMLE Path: Cardiovascular Pathology', system: 'Pathology', stage: 0, lastDate: getDateOffset(0) },
-            { id: 2, title: 'USMLE Pharm: Autonomic Nervous System', system: 'Pharmacology', stage: 1, lastDate: getDateOffset(-1) },
-            { id: 3, title: 'USMLE Physio: Renal Acid-Base Balance', system: 'Physiology', stage: 2, lastDate: getDateOffset(-3) }
-        ]; 
-
-        let units = JSON.parse(localStorage.getItem('ebbinghaus_units')) || DEFAULT_UNITS.map(unit => ({ ...unit }));
-        let calendarEvents = JSON.parse(localStorage.getItem('ebbinghaus_calendar_events')) || [];
-        let dailyCompletedReviews = JSON.parse(localStorage.getItem('ebbinghaus_completed_reviews')) || { date: getTodayDateString(), reviews: [] };
-        let dailyChecklist = JSON.parse(localStorage.getItem('ebbinghaus_daily_checklist')) || { items: [] };
-        if (!Array.isArray(dailyChecklist.items)) dailyChecklist.items = [];
+        // Filled in by data.js, which loads and saves everything
+        let units = [];
+        let calendarEvents = [];
+        let dailyCompletedReviews = { date: getTodayDateString(), reviews: [] };
+        let dailyChecklist = { items: [] };
         let editingChecklistItemId = null;
         let calendarYear = new Date().getFullYear();
         let calendarMonth = new Date().getMonth();
         let calendarSelectedDate = getTodayDateString();
-
-// 🐙 GitHub Gist automatic sync
-async function getGistCredentials() {
-    let token = localStorage.getItem('usmle_github_token');
-    let gistId = localStorage.getItem('usmle_gist_id');
-
-    if (!token) {
-        token = prompt("Please enter your GitHub Personal Access Token (ghp_...):");
-        if (!token) return null;
-        localStorage.setItem('usmle_github_token', token.trim());
-    }
-    return { token: token.trim(), gistId: gistId ? gistId.trim() : null };
-}
-
-    async function syncToCloud() {
-        const creds = await getGistCredentials();
-        if (!creds) return;
-
-        const payload = {
-            units: JSON.parse(localStorage.getItem('ebbinghaus_units') || '[]'),
-            userXP: parseInt(localStorage.getItem('ebbinghaus_xp') || '0'),
-            userLevel: parseInt(localStorage.getItem('ebbinghaus_level') || '1'),
-            userStreak: parseInt(localStorage.getItem('ebbinghaus_streak') || '5')
-        };
-
-        const files = {
-            "usmle-ebbinghaus-sync.json": {
-                content: JSON.stringify(payload, null, 2)
-            }
-        };
-
-        try {
-            const syncBtn = document.getElementById('btnSyncCloud');
-            if(syncBtn) syncBtn.innerText = "⏳ uploading...";
-
-            let url = 'https://api.github.com/gists';
-            let method = 'POST';
-
-            // if already has Gist ID，use PATCH to update existing Gist
-            if (creds.gistId) {
-                url = `https://api.github.com/gists/${creds.gistId}`;
-                method = 'PATCH';
-            }
-
-            const res = await fetch(url, {
-                method: method,
-                headers: {
-                    'Authorization': `token ${creds.token}`,
-                    'Accept': 'application/vnd.github.v3+json',
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    description: "USMLE Ebbinghaus Sync Data",
-                    public: false, // set to private (secret Gist, others won't be able to see it)
-                    files: files
-                })
-            });
-
-            if (res.ok) {
-                const data = await res.json();
-                if (!creds.gistId) {
-                    // if established，note down Gist ID
-                    localStorage.setItem('usmle_gist_id', data.id);
-                }
-                alert("☁️ GitHub Gist cloud sync successful!");
-            } else {
-                const errData = await res.json();
-                throw new Error(errData.message || "Gist sync failed");
-            }
-        } catch (e) {
-            alert("Sync failed：" + e.message + "\nPlease check if your Token is correct or expired.");
-            // if Token has issues, clear and reset
-            if(confirm("Do you want to clear the old Token and re-enter?")) {
-                localStorage.removeItem('usmle_github_token');
-                localStorage.removeItem('usmle_gist_id');
-            }
-        } finally {
-            const syncBtn = document.getElementById('btnSyncCloud');
-            if(syncBtn) syncBtn.innerText = "☁️ Sync";
-        }
-    }
-
-    async function loadFromCloud() {
-        const creds = await getGistCredentials();
-        if (!creds || !creds.gistId) return; // if no Gist ID means no previous sync, skip
-
-        try {
-            const res = await fetch(`https://api.github.com/gists/${creds.gistId}`, {
-                headers: {
-                    'Authorization': `token ${creds.token}`,
-                    'Accept': 'application/vnd.github.v3+json'
-                }
-            });
-
-            if (res.ok) {
-                const data = await res.json();
-                const file = data.files["usmle-ebbinghaus-sync.json"];
-                if (file && file.content) {
-                    const parsed = JSON.parse(file.content);
-                    if (parsed && parsed.units) {
-                        localStorage.setItem('ebbinghaus_units', JSON.stringify(parsed.units));
-                        localStorage.setItem('ebbinghaus_xp', parsed.userXP);
-                        localStorage.setItem('ebbinghaus_level', parsed.userLevel);
-                        localStorage.setItem('ebbinghaus_streak', parsed.userStreak);
-                        
-                        if (typeof renderAll === 'function') renderAll();
-                        else location.reload();
-                        console.log("☁️ Successfully loaded from GitHub Gist!");
-                    }
-                }
-            }
-        } catch (e) { console.log("Gist load skipped:", e); }
-    }
 
         function getNextReviewDate(lastDateStr, stage) {
             const [year, month, day] = lastDateStr.split('-').map(Number);
@@ -471,6 +353,9 @@ async function getGistCredentials() {
         function formatDate(d) {
             return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         }
+
+        // Titles are shown as text, so a topic called "HR <60 & falling" shows up exactly like that
+        function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
 
         function getTodayDateString() { return formatDate(new Date()); }
 
@@ -513,12 +398,7 @@ async function getGistCredentials() {
             renderCalendar();
         }
 
-        function saveData() {
-            localStorage.setItem('ebbinghaus_units', JSON.stringify(units));
-            localStorage.setItem('ebbinghaus_calendar_events', JSON.stringify(calendarEvents));
-            localStorage.setItem('ebbinghaus_completed_reviews', JSON.stringify(dailyCompletedReviews));
-            localStorage.setItem('ebbinghaus_daily_checklist', JSON.stringify(dailyChecklist));
-        }
+        function saveData() { Store.save(); }
 
         function renderAll() {
             renderTodayQueue();
@@ -551,8 +431,8 @@ async function getGistCredentials() {
                     card.className = "card";
                     card.innerHTML = `
                         <div>
-                            <span class="tag">${unit.system}</span>
-                            <h4 style="margin-top: 0.5rem;">${unit.title}</h4>
+                            <span class="tag">${esc(unit.system)}</span>
+                            <h4 style="margin-top: 0.5rem;">${esc(unit.title)}</h4>
                             <div style="font-size: 0.75rem; color: var(--muted-text); margin-top: 0.25rem;">Stage ${unit.stage + 1} • Next: ${nextDateStr}</div>
                         </div>
                         <div style="display: flex; gap: 0.5rem;">
@@ -572,10 +452,6 @@ async function getGistCredentials() {
         window.completeUnit = function(id) {
             const unit = units.find(u => u.id === id);
             if (unit && !unit.pausedAt) {
-                const todayStr = getTodayDateString();
-                if (dailyCompletedReviews.date !== todayStr) {
-                    dailyCompletedReviews = { date: todayStr, reviews: [] };
-                }
                 if (!dailyCompletedReviews.reviews.some(review => String(review.id) === String(unit.id))) {
                     dailyCompletedReviews.reviews.push({
                         id: unit.id,
@@ -619,14 +495,15 @@ async function getGistCredentials() {
 
         function renderQuestHUD() {
             const todayStr = getTodayDateString();
-            if (dailyCompletedReviews.date !== todayStr) {
-                dailyCompletedReviews = { date: todayStr, reviews: [] };
-                saveData();
-            }
             const completedIds = new Set(dailyCompletedReviews.reviews.map(review => String(review.id)));
             const checklist = document.getElementById('hudChecklist');
             const mainList = document.getElementById('hudMainList');
             const completedList = document.getElementById('hudCompletedList');
+            // A to-do that is being edited stays exactly as typed when the list is drawn again
+            const typing = checklist.querySelector('.quest-checklist-edit-input');
+            const typed = typing && typing.dataset.id === String(editingChecklistItemId)
+                ? { value: typing.value, from: typing.selectionStart, to: typing.selectionEnd, active: checklist.ownerDocument.activeElement === typing }
+                : null;
             checklist.innerHTML = '';
             mainList.innerHTML = '';
             completedList.innerHTML = '';
@@ -634,7 +511,7 @@ async function getGistCredentials() {
             dailyChecklist.items.filter(item => !item.completed).forEach(item => {
                 const row = document.createElement('div');
                 const isEditing = String(editingChecklistItemId) === String(item.id);
-                row.className = 'quest-item quest-checklist-item';
+                row.className = 'quest-item quest-checklist-item' + (isEditing ? ' editing' : '');
                 row.draggable = !isEditing;
                 row.ondragstart = event => {
                     if (event.target.closest('button, input')) {
@@ -675,8 +552,14 @@ async function getGistCredentials() {
                 const title = document.createElement(isEditing ? 'input' : 'div');
                 title.className = isEditing ? 'quest-checklist-edit-input' : 'quest-task-title';
                 if (isEditing) {
-                    title.value = item.title;
-                    title.maxLength = 100;
+                    title.value = typed ? typed.value : item.title;
+                    title.maxLength = 300;
+                    title.dataset.id = item.id;
+                    title.onkeydown = event => {
+                        if (event.isComposing || event.keyCode === 229) return;
+                        if (event.key === 'Enter') { event.preventDefault(); edit.onclick(); }
+                        if (event.key === 'Escape') { event.stopPropagation(); cancelEdit.onclick(); }
+                    };
                     title.setAttribute('aria-label', `Edit checklist item ${item.title}`);
                 } else {
                     title.textContent = item.title;
@@ -731,14 +614,16 @@ async function getGistCredentials() {
                 remove.textContent = '×';
                 remove.setAttribute('aria-label', `Remove checklist item ${item.title}`);
                 remove.onclick = () => {
-                    dailyChecklist.items = dailyChecklist.items.filter(checklistItem => checklistItem.id !== item.id);
-                    saveData();
-                    renderQuestHUD();
+                    removeChecklistItem(item.id);
                 };
-                actions.append(toggle, edit, cancelEdit, remove);
+                if (isEditing) actions.append(edit, cancelEdit);
+                else actions.append(toggle, edit, remove);
                 row.append(title, actions);
                 checklist.appendChild(row);
-                if (isEditing) title.focus();
+                if (isEditing && (!typed || typed.active)) {
+                    title.focus();
+                    title.setSelectionRange(typed ? typed.from : title.value.length, typed ? typed.to : title.value.length);
+                }
             });
             document.getElementById('hudChecklistCount').innerText =
                 String(dailyChecklist.items.filter(item => !item.completed).length);
@@ -760,10 +645,10 @@ async function getGistCredentials() {
                     item.className = "quest-item";
                     item.innerHTML = `
                         <div>
-                            <div class="quest-task-title">${unit.title}</div>
-                            <div class="quest-task-detail">${unit.system} · Stage ${unit.stage + 1}</div>
+                            <div class="quest-task-title">${esc(unit.title)}</div>
+                            <div class="quest-task-detail">${esc(unit.system)} · Stage ${unit.stage + 1}</div>
                         </div>
-                        <button class="quest-btn" aria-label="Complete ${unit.title}" onclick="window.completeUnit(${unit.id})">Complete</button>
+                        <button class="quest-btn" aria-label="Complete ${esc(unit.title)}" onclick="window.completeUnit(${unit.id})">Complete</button>
                     `;
                     mainList.appendChild(item);
                 }
@@ -822,6 +707,12 @@ async function getGistCredentials() {
             }
         }
 
+        function removeChecklistItem(id) {
+            dailyChecklist.items = dailyChecklist.items.filter(item => item.id !== id);
+            saveData();
+            renderQuestHUD();
+        }
+
         function editChecklistItem(id) {
             if (!dailyChecklist.items.some(item => String(item.id) === String(id))) return;
             editingChecklistItemId = id;
@@ -840,12 +731,12 @@ async function getGistCredentials() {
                     const tr = document.createElement('tr');
                     tr.style.borderBottom = "1px solid var(--border-color)";
                     tr.innerHTML = `
-                        <td style="padding:0.5rem; font-weight:500;">${unit.title}</td>
-                        <td style="padding:0.5rem;">${unit.system}</td>
+                        <td style="padding:0.5rem; font-weight:500;">${esc(unit.title)}</td>
+                        <td style="padding:0.5rem;">${esc(unit.system)}</td>
                         <td style="padding:0.5rem;">Stage ${unit.stage + 1}</td>
                         <td style="padding:0.5rem; color:var(--primary); font-weight:bold;">${nextDate}</td>
                         <td style="padding:0.5rem; text-align:right;">
-                            <button onclick="window.toggleUnitSchedule(${unit.id})" style="background:none; border:none; color:var(--primary); cursor:pointer; margin-right:0.5rem;" aria-label="${isPaused ? 'Resume' : 'Pause'} schedule for ${unit.title}">${isPaused ? 'Resume' : 'Pause'}</button>
+                            <button onclick="window.toggleUnitSchedule(${unit.id})" style="background:none; border:none; color:var(--primary); cursor:pointer; margin-right:0.5rem;" aria-label="${isPaused ? 'Resume' : 'Pause'} schedule for ${esc(unit.title)}">${isPaused ? 'Resume' : 'Pause'}</button>
                             <button onclick="window.editUnit(${unit.id})" style="background:none; border:none; color:var(--primary); cursor:pointer; margin-right:0.5rem;">Edit</button>
                             <button onclick="window.deleteUnit(${unit.id})" style="background:none; border:none; color:#ef4444; cursor:pointer;">Delete</button>
                         </td>
@@ -855,18 +746,23 @@ async function getGistCredentials() {
             });
         }
 
+        // The days it was paused don't count
+        function resumeUnit(unit) {
+            const [pausedYear, pausedMonth, pausedDay] = unit.pausedAt.split('-').map(Number);
+            const [todayYear, todayMonth, todayDay] = getTodayDateString().split('-').map(Number);
+            const pausedDate = new Date(pausedYear, pausedMonth - 1, pausedDay);
+            const today = new Date(todayYear, todayMonth - 1, todayDay);
+            const pausedDays = Math.max(0, Math.round((today - pausedDate) / 86400000));
+            unit.lastDate = shiftDateByDays(unit.lastDate, pausedDays);
+            delete unit.pausedAt;
+        }
+
         window.toggleUnitSchedule = function(id) {
             const unit = units.find(item => item.id === id);
             if (!unit) return;
 
             if (unit.pausedAt) {
-                const [pausedYear, pausedMonth, pausedDay] = unit.pausedAt.split('-').map(Number);
-                const [todayYear, todayMonth, todayDay] = getTodayDateString().split('-').map(Number);
-                const pausedDate = new Date(pausedYear, pausedMonth - 1, pausedDay);
-                const today = new Date(todayYear, todayMonth - 1, todayDay);
-                const pausedDays = Math.max(0, Math.round((today - pausedDate) / 86400000));
-                unit.lastDate = shiftDateByDays(unit.lastDate, pausedDays);
-                delete unit.pausedAt;
+                resumeUnit(unit);
             } else {
                 unit.pausedAt = getTodayDateString();
             }
@@ -953,17 +849,26 @@ async function getGistCredentials() {
             renderCalendarAgenda();
         }
 
+        function removeCalendarEvent(id) {
+            calendarEvents = calendarEvents.filter(event => event.id !== id);
+            saveData();
+            renderCalendar();
+        }
+
         function renderCalendarAgenda() {
             const selectedDate = new Date(`${calendarSelectedDate}T00:00:00`);
             document.getElementById('calendarSelectedDateTitle').innerText =
                 selectedDate.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-            document.getElementById('calendarEventDate').value = calendarSelectedDate;
+            // The date box follows the selected day, but a date that was picked in it stays until another day is selected
+            const dateBox = document.getElementById('calendarEventDate');
+            if (dateBox.dataset.day !== calendarSelectedDate || !dateBox.value) dateBox.value = calendarSelectedDate;
+            dateBox.dataset.day = calendarSelectedDate;
 
             const agenda = document.getElementById('calendarAgenda');
             agenda.innerHTML = '';
             const reviews = units
                 .filter(unit => !unit.pausedAt && formatDate(getNextReviewDate(unit.lastDate, unit.stage)) === calendarSelectedDate)
-                .map(unit => ({ label: unit.title, detail: `${unit.system} · Stage ${unit.stage + 1}`, type: 'Review' }));
+                .map(unit => ({ label: unit.title, detail: `${esc(unit.system)} · Stage ${unit.stage + 1}`, type: 'Review' }));
             const events = calendarEvents
                 .filter(event => eventOccursOnDate(event, calendarSelectedDate))
                 .sort((a, b) => (a.time || '').localeCompare(b.time || ''))
@@ -993,9 +898,7 @@ async function getGistCredentials() {
                     deleteButton.textContent = 'Delete';
                     deleteButton.setAttribute('aria-label', `Delete event ${item.label}`);
                     deleteButton.onclick = () => {
-                        calendarEvents = calendarEvents.filter(event => event.id !== item.id);
-                        saveData();
-                        renderCalendar();
+                        removeCalendarEvent(item.id);
                     };
                     row.appendChild(deleteButton);
                 }
@@ -1088,17 +991,6 @@ async function getGistCredentials() {
                 document.getElementById('calendarEventRepeat').value = 'never';
             };
 
-            document.getElementById('btnResetData').onclick = () => {
-                if (confirm("Reset data to default?")) {
-                    units = DEFAULT_UNITS.map(unit => ({ ...unit }));
-                    calendarEvents = [];
-                    dailyCompletedReviews = { date: getTodayDateString(), reviews: [] };
-                    dailyChecklist = { items: [] };
-                    saveData();
-                    renderAll();
-                }
-            };
-
             document.getElementById('btnPrevMonth').onclick = () => changeCalendarMonth(-1);
             document.getElementById('btnNextMonth').onclick = () => changeCalendarMonth(1);
             document.getElementById('btnCalendarToday').onclick = () => {
@@ -1144,11 +1036,11 @@ async function getGistCredentials() {
                 input.focus();
             };
 
-            document.getElementById('btnSyncCloud').onclick = syncToCloud;
-            loadFromCloud();
 
             renderAll();
         });
     </script>
+    <script src="data.js?v=a99d10b9"></script>
+    <script src="additions.js?v=a99d10b9"></script>
 </body>
 </html>
